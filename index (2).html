@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Occhio di Casa</title>
+<meta name="theme-color" content="#000000">
+<style>
+/* Alto contrasto per ipovedenti: giallo su nero, testi e pulsanti enormi */
+:root{--bg:#000;--ink:#fff;--yel:#ffd400;--red:#ff3b30;--grn:#34c759;--gry:#2a2a2a}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:20px/1.4 system-ui,Roboto,Arial,sans-serif}
+#app{display:flex;flex-direction:column;min-height:100vh;padding:12px;gap:12px}
+#cam{position:relative;width:100%;aspect-ratio:4/3;max-height:30vh;background:#111;border-radius:14px;overflow:hidden}
+#cam video{width:100%;height:100%;object-fit:cover}
+#rete{position:absolute;top:8px;left:8px;font-size:16px;font-weight:700;padding:4px 10px;border-radius:8px;background:var(--grn);color:#000}
+#rete.no{background:var(--red);color:#fff}
+#stato{font-size:24px;font-weight:700;min-height:2.8em;padding:12px 14px;border-radius:14px;background:var(--gry)}
+#stato.peric{background:var(--red);color:#fff}
+#stato.ok{background:var(--grn);color:#000}
+.btn{display:block;width:100%;border:0;border-radius:18px;font-size:30px;font-weight:800;padding:24px 12px;cursor:pointer}
+.btn:focus-visible{outline:5px solid #fff;outline-offset:3px}
+#bGuida{background:var(--yel);color:#000}
+#bGuida.attivo{background:var(--red);color:#fff}
+#bDescr{background:#fff;color:#000}
+#bCerca{background:#0a84ff;color:#fff}
+#bCerca.attivo{background:var(--red)}
+.piccolo{background:var(--gry);color:#fff;font-size:20px;padding:14px}
+.pannello{display:none;background:#111;border:3px solid var(--yel);border-radius:16px;padding:16px}
+.pannello.aperto{display:block}
+.pannello label{display:block;margin-top:14px;font-weight:700}
+.pannello input[type=text],.pannello input[type=password],.pannello select{width:100%;font-size:20px;padding:12px;border-radius:10px;border:2px solid #666;background:#000;color:#fff}
+.pannello a{color:var(--yel)}
+.pannello p{margin:8px 0;font-size:17px}
+.spunta{display:flex!important;gap:12px;align-items:center}
+.spunta input{width:30px;height:30px}
+#lista{list-style:none;padding:0;margin:12px 0}
+#lista li{display:flex;gap:10px;align-items:center;padding:10px;border-bottom:1px solid #333}
+#lista li span{flex:1}
+#lista li b{color:var(--red)}
+#lista button{font-size:18px;padding:8px 12px;border-radius:8px;border:0;background:#444;color:#fff}
+footer{text-align:center;font-size:14px;color:#aaa;margin-top:auto}
+/* copertura "tocca ovunque per iniziare" */
+#via{position:fixed;inset:0;z-index:10;background:var(--yel);color:#000;border:0;width:100%;font-size:40px;font-weight:900;padding:20px;line-height:1.2}
+#via small{display:block;font-size:22px;font-weight:600;margin-top:20px}
+/* stampa etichette */
+#stampa{display:none}
+@media print{
+  @page{margin:10mm}
+  body{background:#fff;color:#000}
+  #app,#via{display:none!important}
+  #stampa{display:flex;flex-wrap:wrap;gap:8mm}
+  .etich{width:90mm;border:1px dashed #999;padding:5mm;text-align:center;break-inside:avoid;font:14pt/1.3 Arial,sans-serif}
+  .etich svg{width:75mm;height:75mm}
+  .etich.p{border:2mm solid #000}
+}
+</style>
+</head>
+<body>
+
+<button id="via" aria-label="Tocca ovunque per iniziare">OCCHIO DI CASA<small>Tocca ovunque per iniziare</small></button>
+
+<div id="app">
+<div id="cam" aria-hidden="true"><video id="video" playsinline muted></video><span id="rete">Internet</span></div>
+
+<div id="stato" role="status" aria-live="assertive">Tocca GUIDA per iniziare.</div>
+
+<button id="bGuida" class="btn" aria-label="Avvia la guida continua">▶ GUIDA</button>
+<button id="bDescr" class="btn" aria-label="Cosa ho davanti">COSA HO DAVANTI?</button>
+<button id="bCerca" class="btn" aria-label="Cerca un oggetto con la voce">🎤 CERCA…</button>
+<button id="bEtic" class="btn piccolo" aria-expanded="false">Etichette QR</button>
+<button id="bImp" class="btn piccolo" aria-expanded="false">Impostazioni</button>
+
+<section id="etic" class="pannello" aria-label="Etichette QR">
+  <p>Scrivi cosa dirà l'etichetta, per esempio "Scale in discesa, 14 gradini, corrimano a destra" o "Sportello dei bicchieri". Poi stampa e attacca all'altezza del petto.</p>
+  <label for="eTesto">Testo dell'etichetta</label>
+  <input id="eTesto" type="text" maxlength="120" placeholder="Es. Sportello dei bicchieri">
+  <label class="spunta"><input id="ePeric" type="checkbox"> È un pericolo (scale, gradino, dislivello)</label>
+  <button id="eAgg" class="btn" style="background:var(--yel);color:#000;margin-top:14px;font-size:24px">Aggiungi etichetta</button>
+  <ul id="lista"></ul>
+  <button id="eStampa" class="btn piccolo">🖨 Stampa le etichette</button>
+  <p>Consigli: almeno 8-10 cm, carta opaca (non plastificata lucida), in un punto ben illuminato. Per le scale: una in cima e una in fondo.</p>
+</section>
+
+<section id="imp" class="pannello" aria-label="Impostazioni">
+  <label for="kChiave">Chiave Google Gemini</label>
+  <input id="kChiave" type="password" autocomplete="off" placeholder="Incolla qui la chiave">
+  <p>Serve per riconoscere tutto il resto (senza chiave l'app legge solo le etichette QR). È gratuita: vai su <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, entra col tuo account Google, premi "Crea chiave API" e copiala qui. Resta salvata solo su questo telefono.</p>
+
+  <label class="spunta"><input id="kAuto" type="checkbox" checked> Avvia la guida appena apro l'app</label>
+
+  <label for="kIntervallo">Ogni quanti secondi guarda (intelligenza artificiale)</label>
+  <select id="kIntervallo">
+    <option value="4">4 secondi (più reattiva)</option>
+    <option value="6" selected>6 secondi (consigliato, gratis)</option>
+    <option value="10">10 secondi (più tranquilla)</option>
+  </select>
+
+  <label for="kVelocita">Velocità della voce</label>
+  <select id="kVelocita">
+    <option value="0.85">Lenta</option>
+    <option value="1" selected>Normale</option>
+    <option value="1.2">Veloce</option>
+  </select>
+
+  <label for="kModello">Modello (lascia com'è)</label>
+  <input id="kModello" type="text" value="gemini-flash-latest">
+
+  <button id="bSalva" class="btn" style="background:var(--yel);color:#000;margin-top:16px">Salva</button>
+  <button id="bProva" class="btn piccolo" style="margin-top:10px">Prova la voce</button>
+</section>
+
+<footer>Occhio di Casa · Stefano F. · È un aiuto, non sostituisce bastone e corrimano.</footer>
+</div>
+
+<div id="stampa"></div>
+<canvas id="tela" hidden></canvas>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const video = $('video'), tela = $('tela'), stato = $('stato');
+const LIB_QRGEN = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+const LIB_JSQR  = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
+
+// ---------- impostazioni salvate sul telefono ----------
+const leggi = (k, d) => { try { return localStorage.getItem('odc_' + k) ?? d; } catch { return d; } };
+const scrivi = (k, v) => { try { localStorage.setItem('odc_' + k, v); } catch {} };
+const cfg = {
+  chiave: leggi('chiave', ''),
+  intervallo: +leggi('intervallo', '6'),
+  velocita: +leggi('velocita', '1'),
+  modello: leggi('modello', 'gemini-flash-latest'),
+  auto: leggi('auto', '1') === '1'
+};
+$('kChiave').value = cfg.chiave;
+$('kIntervallo').value = String(cfg.intervallo);
+$('kVelocita').value = String(cfg.velocita);
+$('kModello').value = cfg.modello;
+$('kAuto').checked = cfg.auto;
+
+// ---------- voce, bip, vibrazione ----------
+let voceIt = null;
+function scegliVoce() {
+  const v = speechSynthesis.getVoices();
+  voceIt = v.find(x => x.lang === 'it-IT' && /google/i.test(x.name)) || v.find(x => x.lang.startsWith('it')) || null;
+}
+speechSynthesis.onvoiceschanged = scegliVoce; scegliVoce();
+
+function parla(testo, urgente = false) {
+  if (!testo) return;
+  if (urgente) speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(testo);
+  u.lang = 'it-IT'; u.rate = cfg.velocita; if (voceIt) u.voice = voceIt;
+  speechSynthesis.speak(u);
+}
+function mostra(testo, tipo = '') { stato.textContent = testo; stato.className = tipo; }
+
+let actx = null;
+function bip(freq = 880, durata = 0.15, volte = 1) {
+  try {
+    actx = actx || new AudioContext();
+    for (let i = 0; i < volte; i++) {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.value = freq; o.connect(g); g.connect(actx.destination);
+      const t = actx.currentTime + i * (durata + 0.1);
+      g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.001, t + durata);
+      o.start(t); o.stop(t + durata);
+    }
+  } catch {}
+}
+function vibra(schema) { try { navigator.vibrate && navigator.vibrate(schema); } catch {} }
+
+function allarme(testo) { bip(1200, 0.18, 3); vibra([400, 120, 400, 120, 400]); mostra(testo, 'peric'); parla(testo, true); }
+function trovato(testo) { bip(660, 0.12, 2); vibra(150); mostra(testo, 'ok'); parla(testo, true); }
+
+// ---------- internet sì / no ----------
+let online = navigator.onLine;
+function segnaRete(si, annuncia) {
+  const cambiato = si !== online; online = si;
+  $('rete').textContent = si ? 'Internet' : 'Niente internet';
+  $('rete').classList.toggle('no', !si);
+  if (cambiato && annuncia) {
+    if (si) { bip(660, 0.1, 1); mostra('Internet tornato.', 'ok'); parla('Internet tornato. Guida completa.', true); }
+    else allarme('Attenzione, niente internet. Leggo solo le etichette.');
+  }
+}
+segnaRete(online, false);
+addEventListener('online', () => segnaRete(true, !!modoAttivo));
+addEventListener('offline', () => segnaRete(false, !!modoAttivo));
+
+// ---------- fotocamera ----------
+let flusso = null, blocco = null;
+async function apriCamera() {
+  if (flusso) return true;
+  try {
+    flusso = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
+    video.srcObject = flusso; await video.play();
+    try { blocco = await navigator.wakeLock.request('screen'); } catch {}
+    return true;
+  } catch (e) {
+    const m = 'Non riesco ad aprire la fotocamera. Controlla il permesso in Chrome.';
+    mostra(m, 'peric'); parla(m, true); return false;
+  }
+}
+function scatta() {
+  const w = 640, h = Math.round(w * (video.videoHeight || 480) / (video.videoWidth || 640));
+  tela.width = w; tela.height = h;
+  tela.getContext('2d').drawImage(video, 0, 0, w, h);
+  return tela.toDataURL('image/jpeg', 0.6).split(',')[1];
+}
+
+// ---------- caricamento librerie (una volta, poi restano in memoria) ----------
+const caricate = {};
+function carica(src) {
+  return caricate[src] ||= new Promise((ok, ko) => {
+    const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { delete caricate[src]; ko(); };
+    document.head.appendChild(s);
+  });
+}
+
+// ---------- lettura QR (funziona senza internet) ----------
+// Formato etichetta: ODC1|P|testo  (P = pericolo, - = normale). Si leggono anche QR qualsiasi.
+let rilevatore = null, usaJsQR = false;
+async function preparaQR() {
+  if (rilevatore || usaJsQR) return true;
+  try {
+    if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) {
+      rilevatore = new BarcodeDetector({ formats: ['qr_code'] }); return true;
+    }
+  } catch {}
+  try { await carica(LIB_JSQR); usaJsQR = true; return true; } catch { return false; }
+}
+function interpreta(raw) {
+  const m = /^ODC1\|([P-])\|(.*)$/s.exec(raw || '');
+  if (m) return { testo: m[2].trim(), pericolo: m[1] === 'P' };
+  return { testo: (raw || '').trim(), pericolo: /scal|gradin|dislivell/i.test(raw || '') };
+}
+async function leggiQR() {
+  const W = video.videoWidth, H = video.videoHeight;
+  if (!W || !H) return [];
+  let codici = [];
+  if (rilevatore) {
+    const r = await rilevatore.detect(video);
+    codici = r.map(c => ({ raw: c.rawValue, x: c.boundingBox.x + c.boundingBox.width / 2, y: c.boundingBox.y + c.boundingBox.height / 2, l: c.boundingBox.width }));
+  } else if (usaJsQR && window.jsQR) {
+    const w = 640, h = Math.round(640 * H / W);
+    tela.width = w; tela.height = h;
+    const ctx = tela.getContext('2d'); ctx.drawImage(video, 0, 0, w, h);
+    const c = jsQR(ctx.getImageData(0, 0, w, h).data, w, h);
+    if (c) {
+      const p = c.location, k = W / w;
+      codici = [{ raw: c.data, x: (p.topLeftCorner.x + p.bottomRightCorner.x) / 2 * k, y: (p.topLeftCorner.y + p.bottomRightCorner.y) / 2 * k, l: Math.abs(p.topRightCorner.x - p.topLeftCorner.x) * k }];
+    }
+  }
+  return codici.map(c => ({ ...interpreta(c.raw), fx: c.x / W, fy: c.y / H, fl: c.l / W }));
+}
+// trasforma la posizione nell'inquadratura in parole
+function dove(q) {
+  const lato = q.fx < 0.33 ? 'a sinistra' : q.fx > 0.67 ? 'a destra' : 'davanti a te';
+  const alto = q.fy < 0.3 ? ', in alto' : q.fy > 0.7 ? ', in basso' : '';
+  const dist = q.fl > 0.35 ? ', vicinissimo, allunga la mano' : q.fl > 0.18 ? ', a un passo' : q.fl > 0.08 ? ', a due passi' : ', lontano';
+  return lato + alto + dist;
+}
+
+const giaDetti = new Map(); // testo -> ultima volta annunciato
+async function giroQR() {
+  if (!modoAttivo) return;
+  try {
+    const qs = await leggiQR();
+    const ora = Date.now();
+    if (modoAttivo === 'cerca') {
+      const parole = obiettivo.toLowerCase().split(/\s+/).filter(p => p.length > 2);
+      const q = qs.find(q => parole.some(p => q.testo.toLowerCase().includes(p)));
+      if (q && ora - ultimoQRcerca > 2500) {
+        ultimoQRcerca = ora;
+        const frase = `${q.testo}: ${dove(q)}.`;
+        q.fl > 0.35 ? trovato(frase) : (mostra(frase, 'ok'), parla(frase, true), bip(660, 0.08));
+      }
+    }
+    for (const q of qs) {
+      if (!q.testo) continue;
+      const ultima = giaDetti.get(q.testo) || 0;
+      if (ora - ultima < 20000) continue;
+      if (modoAttivo === 'cerca' && !q.pericolo) continue; // in ricerca parla solo di pericoli e dell'oggetto cercato
+      giaDetti.set(q.testo, ora);
+      const d = dove(q);
+      const frase = q.pericolo ? `Attenzione! ${q.testo}. ${d[0].toUpperCase() + d.slice(1)}.` : `${q.testo}, ${d}.`;
+      q.pericolo ? allarme(frase) : (mostra(frase), parla(frase), bip(520, 0.06));
+    }
+  } catch {}
+  timerQR = setTimeout(giroQR, 700);
+}
+
+// ---------- intelligenza artificiale ----------
+const BASE = `Sei la guida vocale di una persona ipovedente che si muove dentro casa sua.
+La foto viene da un telefono appeso al petto che guarda in avanti. Destra e sinistra sono quelle della persona.
+Regole:
+- Scale, gradini, dislivelli, tappeti, oggetti a terra, porte socchiuse, spigoli all'altezza della testa sono PERICOLI: pericolo=true, e il testo inizia con "Attenzione", dice cosa, dove e a quanti passi (per le scale: se salgono o scendono).
+- Frasi brevi, italiano semplice. Usa: davanti, a destra, a sinistra, in alto, in basso, a un passo, a due passi, all'altezza della pancia/della testa.
+- Ignora le etichette con codici QR: le legge un altro sistema.
+- Se la foto è buia, mossa o coperta, dillo ("Immagine buia" / "Telefono coperto").
+- Non inventare. Se non sei sicuro, dillo.
+Rispondi SOLO con JSON.`;
+
+function richiesta(modo, obiettivo, storia) {
+  const gia = storia.length ? `Hai già detto di recente: ${storia.map(s => '"' + s + '"').join(', ')}.` : '';
+  if (modo === 'guida') return `${BASE}
+Modo GUIDA CONTINUA. ${gia}
+Se non ci sono pericoli e la scena non è cambiata rispetto a quanto già detto, metti parla=false.
+Altrimenti parla=true con al massimo 12 parole: la cosa più utile per muoversi (dove si trova, cosa c'è davanti).
+JSON: {"pericolo":bool,"parla":bool,"testo":string}`;
+  if (modo === 'descrivi') return `${BASE}
+Modo DESCRIVI. Descrivi la scena in massimo 40 parole: prima eventuali pericoli, poi le 3-5 cose principali con la loro posizione (es. "lo sportello in alto a destra").
+JSON: {"pericolo":bool,"parla":true,"testo":string}`;
+  return `${BASE}
+Modo CERCA. La persona cerca: "${obiettivo}". ${gia}
+Se lo vedi: trovato=true e guidala con precisione (es. "Il bicchiere è davanti a te, un passo, all'altezza della pancia, un po' a destra. Allunga la mano.").
+Se ne vedi solo una parte o è al bordo: dì come girare o alzare/abbassare il telefono ("gira piano a sinistra", "alza il telefono").
+Se non lo vedi: trovato=false e suggerisci di girare piano su se stessa ("Non lo vedo, gira piano a destra").
+Massimo 20 parole. Se c'è un pericolo dillo prima.
+JSON: {"pericolo":bool,"parla":true,"trovato":bool,"testo":string}`;
+}
+
+async function chiediAI(modo, obiettivo, storia) {
+  if (!cfg.chiave) throw { tipo: 'chiave' };
+  if (!online) throw { tipo: 'offline' };
+  const corpo = {
+    contents: [{ parts: [{ text: richiesta(modo, obiettivo, storia) }, { inline_data: { mime_type: 'image/jpeg', data: scatta() } }] }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
+  };
+  if (/2\.5/.test(cfg.modello)) corpo.generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.modello)}:generateContent?key=${encodeURIComponent(cfg.chiave)}`;
+  let r;
+  try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) }); }
+  catch { segnaRete(false, true); throw { tipo: 'offline' }; }
+  segnaRete(true, true);
+  if (r.status === 429) throw { tipo: 'troppe' };
+  if (r.status === 400 || r.status === 403) throw { tipo: 'chiave' };
+  if (!r.ok) throw { tipo: 'rete' };
+  const d = await r.json();
+  const t = d?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '{}';
+  try { return JSON.parse(t.replace(/^```json|```$/g, '').trim()); } catch { return { parla: true, testo: t.slice(0, 200) }; }
+}
+
+function gestisciErrore(e) {
+  if (e?.tipo === 'offline') return 'offline'; // già annunciato da segnaRete
+  const m = e?.tipo === 'chiave' ? 'La chiave Google manca o non è valida. Leggo solo le etichette.'
+          : e?.tipo === 'troppe' ? 'Troppe richieste, aspetto un momento.'
+          : 'Problema col servizio. Riprovo.';
+  mostra(m, 'peric'); parla(m, true);
+  return e?.tipo;
+}
+
+function annuncia(ris) {
+  if (!ris || !ris.testo) return;
+  if (ris.pericolo) allarme(ris.testo);
+  else if (ris.trovato) trovato(ris.testo);
+  else { mostra(ris.testo); parla(ris.testo); }
+}
+
+// ---------- cicli: guida continua o ricerca ----------
+let modoAttivo = null, obiettivo = '', timer = null, timerQR = null, occupato = false, storia = [], attesaExtra = 0;
+let chiaveRotta = false, ultimoQRcerca = 0, ultimoNonVedo = 0;
+
+async function giroAI() {
+  if (!modoAttivo) return;
+  const aiPossibile = cfg.chiave && !chiaveRotta && online;
+  if (!aiPossibile && modoAttivo === 'cerca' && Date.now() - ultimoQRcerca > 8000 && Date.now() - ultimoNonVedo > 8000) {
+    ultimoNonVedo = Date.now(); parla('Non vedo l\'etichetta. Gira piano.');
+  }
+  if (aiPossibile && !occupato && !speechSynthesis.speaking) {
+    occupato = true;
+    try {
+      const ris = await chiediAI(modoAttivo, obiettivo, storia);
+      if (!modoAttivo) return;
+      attesaExtra = 0;
+      if (ris.parla !== false || ris.pericolo) {
+        annuncia(ris);
+        storia.push(ris.testo); if (storia.length > 3) storia.shift();
+      }
+      if (modoAttivo === 'cerca' && ris.trovato) storia = [];
+    } catch (e) {
+      const t = gestisciErrore(e);
+      if (t === 'chiave') chiaveRotta = true;
+      attesaExtra = t === 'troppe' ? 15000 : t === 'offline' ? 10000 : 4000;
+    } finally { occupato = false; }
+  }
+  const pausa = (modoAttivo === 'cerca' ? 3 : cfg.intervallo) * 1000 + attesaExtra;
+  timer = setTimeout(giroAI, pausa);
+}
+
+function aggiornaPulsanti() {
+  const g = $('bGuida'), c = $('bCerca');
+  g.classList.toggle('attivo', modoAttivo === 'guida');
+  g.textContent = modoAttivo === 'guida' ? '■ FERMA GUIDA' : '▶ GUIDA';
+  g.setAttribute('aria-label', modoAttivo === 'guida' ? 'Ferma la guida' : 'Avvia la guida continua');
+  c.classList.toggle('attivo', modoAttivo === 'cerca');
+  c.textContent = modoAttivo === 'cerca' ? '■ FERMA RICERCA' : '🎤 CERCA…';
+}
+
+async function avvia(modo, cosa = '') {
+  if (!(await apriCamera())) return;
+  const qrOk = await preparaQR();
+  clearTimeout(timer); clearTimeout(timerQR);
+  modoAttivo = modo; obiettivo = cosa; storia = []; attesaExtra = 0; chiaveRotta = false; ultimoQRcerca = Date.now();
+  aggiornaPulsanti();
+  let m = modo === 'guida' ? 'Guida avviata. Tieni il telefono al petto.' : `Cerco ${cosa}. Gira piano su te stesso.`;
+  if (!cfg.chiave) m += ' Senza chiave Google leggo solo le etichette.';
+  else if (!online) m += ' Niente internet: leggo solo le etichette.';
+  if (!qrOk) m += ' Non riesco a leggere le etichette su questo telefono.';
+  mostra(m); parla(m, true);
+  if (qrOk) timerQR = setTimeout(giroQR, 500);
+  timer = setTimeout(giroAI, 1500);
+}
+function ferma() {
+  clearTimeout(timer); clearTimeout(timerQR); modoAttivo = null; aggiornaPulsanti();
+  speechSynthesis.cancel(); mostra('Fermata.'); parla('Fermata.');
+}
+
+// ---------- riconoscimento vocale per CERCA ----------
+function ascolta() {
+  return new Promise((ok, ko) => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return ko('nosr');
+    const r = new SR(); r.lang = 'it-IT'; r.maxAlternatives = 1; r.interimResults = false;
+    r.onresult = ev => ok(ev.results[0][0].transcript.trim());
+    r.onerror = () => ko('err'); r.onend = () => ko('vuoto');
+    r.start();
+  });
+}
+
+// ---------- pulsanti principali ----------
+$('bGuida').onclick = () => modoAttivo === 'guida' ? ferma() : avvia('guida');
+
+$('bDescr').onclick = async () => {
+  if (!cfg.chiave) { parla('Per descrivere serve la chiave Google nelle impostazioni.', true); return; }
+  if (!online) { allarme('Niente internet, non posso descrivere. Leggo solo le etichette.'); return; }
+  if (!(await apriCamera())) return;
+  const eraAttivo = modoAttivo; clearTimeout(timer); modoAttivo = null;
+  speechSynthesis.cancel(); mostra('Guardo…'); parla('Guardo.', true); bip(500, 0.1);
+  await new Promise(r => setTimeout(r, 700));
+  try { annuncia(await chiediAI('descrivi', '', [])); } catch (e) { gestisciErrore(e); }
+  if (eraAttivo) { modoAttivo = eraAttivo; aggiornaPulsanti(); timer = setTimeout(giroAI, 6000); timerQR = setTimeout(giroQR, 500); }
+};
+
+$('bCerca').onclick = async () => {
+  if (modoAttivo === 'cerca') return ferma();
+  clearTimeout(timer); clearTimeout(timerQR); modoAttivo = null; aggiornaPulsanti();
+  speechSynthesis.cancel();
+  mostra('Dimmi cosa cerchi…');
+  parla('Cosa cerchi?', true);
+  await new Promise(r => setTimeout(r, 1300));
+  bip(700, 0.12);
+  try {
+    const cosa = await ascolta();
+    if (cosa) avvia('cerca', cosa);
+  } catch (e) {
+    const m = e === 'nosr' ? 'Il riconoscimento vocale non è disponibile su questo telefono.'
+            : !online ? 'Senza internet il telefono potrebbe non capire la voce. Riprova.' : 'Non ho capito. Riprova.';
+    mostra(m, 'peric'); parla(m, true);
+  }
+};
+
+// ---------- pannelli ----------
+function apri(idPan, idBtn, forza) {
+  const ap = $(idPan).classList.toggle('aperto', forza);
+  $(idBtn).setAttribute('aria-expanded', String(ap));
+  return ap;
+}
+$('bImp').onclick = () => apri('imp', 'bImp');
+$('bEtic').onclick = () => { if (apri('etic', 'bEtic')) disegnaLista(); };
+
+$('bSalva').onclick = () => {
+  cfg.chiave = $('kChiave').value.trim(); cfg.intervallo = +$('kIntervallo').value;
+  cfg.velocita = +$('kVelocita').value; cfg.modello = $('kModello').value.trim() || 'gemini-flash-latest';
+  cfg.auto = $('kAuto').checked; chiaveRotta = false;
+  scrivi('chiave', cfg.chiave); scrivi('intervallo', cfg.intervallo); scrivi('velocita', cfg.velocita);
+  scrivi('modello', cfg.modello); scrivi('auto', cfg.auto ? '1' : '0');
+  apri('imp', 'bImp', false);
+  mostra('Impostazioni salvate.', 'ok'); parla('Impostazioni salvate.', true);
+};
+$('bProva').onclick = () => { cfg.velocita = +$('kVelocita').value; parla('Lo sportello è in alto a destra, a un passo.', true); };
+
+// ---------- etichette QR: crea, elenca, stampa ----------
+let etichette = [];
+try { etichette = JSON.parse(leggi('etichette', '[]')) || []; } catch { etichette = []; }
+const salvaEtichette = () => scrivi('etichette', JSON.stringify(etichette));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function disegnaLista() {
+  $('lista').innerHTML = etichette.length
+    ? etichette.map((e, i) => `<li><span>${e.p ? '<b>⚠ </b>' : ''}${esc(e.t)}</span><button data-i="${i}" aria-label="Elimina ${esc(e.t)}">Elimina</button></li>`).join('')
+    : '<li><span>Nessuna etichetta ancora.</span></li>';
+}
+$('lista').onclick = ev => {
+  const i = ev.target.dataset?.i; if (i === undefined) return;
+  etichette.splice(+i, 1); salvaEtichette(); disegnaLista();
+};
+$('eAgg').onclick = () => {
+  const t = $('eTesto').value.trim().replace(/\|/g, ' ');
+  if (!t) { parla('Scrivi prima il testo.', true); return; }
+  etichette.push({ t, p: $('ePeric').checked }); salvaEtichette();
+  $('eTesto').value = ''; $('ePeric').checked = false; disegnaLista(); parla('Etichetta aggiunta.', true);
+};
+$('eStampa').onclick = async () => {
+  if (!etichette.length) { parla('Non ci sono etichette da stampare.', true); return; }
+  try { await carica(LIB_QRGEN); } catch { parla('Per creare le etichette serve internet la prima volta.', true); return; }
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+  $('stampa').innerHTML = etichette.map(e => {
+    const q = qrcode(0, 'M'); q.addData(`ODC1|${e.p ? 'P' : '-'}|${e.t}`); q.make();
+    return `<div class="etich${e.p ? ' p' : ''}">${q.createSvgTag({ cellSize: 4, margin: 2, scalable: true })}<div>${e.p ? '⚠ ' : ''}${esc(e.t)}</div></div>`;
+  }).join('');
+  setTimeout(() => window.print(), 300);
+};
+
+// ---------- avvio: tocca ovunque ----------
+$('via').onclick = () => {
+  $('via').remove();
+  try { actx = actx || new AudioContext(); actx.resume(); } catch {}
+  if (cfg.auto) avvia('guida');
+  else { mostra('Pronta. Tocca GUIDA per iniziare.'); parla('Pronta. Tocca guida per iniziare.'); }
+};
+
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && flusso) { try { blocco = await navigator.wakeLock.request('screen'); } catch {} }
+});
+
+// funziona anche senza internet dopo la prima apertura
+if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch {} }
+}
+</script>
+</body>
+</html>
